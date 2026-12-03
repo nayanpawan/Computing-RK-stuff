@@ -69,46 +69,84 @@ def dv_circularise(z):
     dv2 = v_circular(r) - np.sqrt(z[2]**2 + z[3]**2)
     return dv2
 
-def full_mission(target_angle, beta=np.radians(4.883374480677808), park_alt=1000e3, dv3=-200, dt=1):
-    r_park = R + park_alt
+def wrap_angle(a):
+    # wrap an angle into [-pi, pi)
+    return (a + np.pi) % (2*np.pi) - np.pi
 
+
+def full_mission(target_angle, beta=np.radians(4.883374480677808), r_park=R + 1000e3, dv3=-200, dt=1):
+    """Runs the whole mission and lands at target_angle (rad, measured from +x axis).
+
+    Returns
+    t    : 1D array of times for the whole mission
+    z    : 4xN array of states [x, y, vx, vy] for the whole mission
+    ends : dict of phase name -> index in t/z where that phase ends
+    """
     # Run 1: entry until just after aerocapture periapsis
-    t1, z1 = solve_ivp(state_deriv_titan, 0, 40000, dt, initial_state(beta), stop=passed_periapsis)
+    t1, z1 = solve_ivp(state_deriv_titan, 0, 40000, dt,
+                       initial_state(beta), stop=passed_periapsis)
 
-    # Run 2: climb to apoapsis
-    t2, z2 = solve_ivp(state_deriv_titan, t1[-1], t1[-1] + 40000, dt, z1[:, -1:], stop=passed_apoapsis)
+    # Run 2: climb out until apoapsis
+    t2, z2 = solve_ivp(state_deriv_titan, t1[-1], t1[-1] + 40000, dt,
+                       z1[:, -1:], stop=passed_apoapsis)
+    z_apo = z2[:, -1]
 
-    # Burn 1: raise periapsis
-    z_b1 = apply_burn(z2[:, -1], dv_raise_periapsis(z2[:, -1], r_park))
+    # Burn 1: raise periapsis out of the atmosphere
+    dv1 = dv_raise_periapsis(z_apo, r_park)
+    z_b1 = apply_burn(z_apo, dv1)
 
-    # Run 3: coast down to new periapsis
-    t3, z3 = solve_ivp(state_deriv_titan, t2[-1], t2[-1] + 40000, dt, z_b1[:, np.newaxis], stop=passed_periapsis)
+    # Run 3: coast down to the new periapsis
+    t3, z3 = solve_ivp(state_deriv_titan, t2[-1], t2[-1] + 40000, dt,
+                       z_b1[:, np.newaxis], stop=passed_periapsis)
+    z_peri = z3[:, -1]
 
     # Burn 2: circularise
-    z_circ = apply_burn(z3[:, -1], dv_circularise(z3[:, -1]))
+    dv2 = dv_circularise(z_peri)
+    z_circ = apply_burn(z_peri, dv2)
     r_c = np.hypot(z_circ[0], z_circ[1])
 
-    # secant: where to do the deorbit burn
+    # Where on the circular orbit to do the deorbit burn
     theta_burn = find_theta_burn(target_angle, dv3, r_c, t3[-1], dt)
 
-    # Run 4: coast round the circular orbit until the burn point
-    theta_now = np.arctan2(z_circ[1], z_circ[0])
-    dtheta = (theta_burn - theta_now) % (2*np.pi)      # anticlockwise angle still to travel
-    omega = np.sqrt(GM / r_c**3)                       # angular speed in circular orbit
-    t4, z4 = solve_ivp(state_deriv_titan, t3[-1], t3[-1] + dtheta/omega, dt, z_circ[:, np.newaxis])
+    # Run 4: coast on the circular orbit until reaching theta_burn
+    # (orbit is anticlockwise, so stop once the angle has just passed theta_burn)
+    T = 2*np.pi*np.sqrt(r_c**3 / GM)
+    t4, z4 = solve_ivp(state_deriv_titan, t3[-1], t3[-1] + 1.1*T, dt,
+                   z_circ[:, np.newaxis],
+                   stop=lambda t, z: 0 <= wrap_angle(np.arctan2(z[1], z[0]) - theta_burn) < 0.01)
 
-    # Burn 3 + Run 5: deorbit and descent
+    # Burn 3 + Run 5: deorbit and descend until hitting the surface
     z_b3 = apply_burn(z4[:, -1], dv3)
-    t5, z5 = solve_ivp(state_deriv_titan, t4[-1], t4[-1] + 40000, dt, z_b3[:, np.newaxis], stop=hit_titan)
+    t5, z5 = solve_ivp(state_deriv_titan, t4[-1], t4[-1] + 40000, dt,
+                       z_b3[:, np.newaxis], stop=hit_titan)
 
-    # join phases (drop first point of each, it repeats the last of the previous)
-    t = np.concatenate([t1, t2[1:], t3[1:], t4[1:], t5[1:]])
-    z = np.concatenate([z1, z2[:, 1:], z3[:, 1:], z4[:, 1:], z5[:, 1:]], axis=1)
+    # Stitch the runs together (drop the first point of each later run,
+    # it duplicates the last point of the previous run)
+    runs = [(t1, z1), (t2, z2), (t3, z3), (t4, z4), (t5, z5)]
+    names = ['aerocapture', 'climb', 'transfer', 'parking', 'descent']
+    t_all = [t1]
+    z_all = [z1]
+    for tk, zk in runs[1:]:
+        t_all.append(tk[1:])
+        z_all.append(zk[:, 1:])
+    t = np.concatenate(t_all)
+    z = np.concatenate(z_all, axis=1)
 
-    # index where each phase ends, for colouring the trail
-    ends = np.cumsum([len(t1), len(t2)-1, len(t3)-1, len(t4)-1, len(t5)-1])
+    ends = {}
+    n = -1
+    for name, piece in zip(names, t_all):
+        n += len(piece)
+        ends[name] = n
 
-    return t, z, ends
+    print(f'dv1 = {dv1:.1f} m/s, dv2 = {dv2:.1f} m/s, dv3 = {dv3:.1f} m/s')
+    print(f'theta_burn = {np.degrees(theta_burn):.2f} deg, target = {np.degrees(target_angle):.2f} deg, '
+          f'landed at {np.degrees(np.arctan2(z[1, -1], z[0, -1])):.2f} deg')
+
+    # burns: (index in t/z where the burn happens, dv in m/s along velocity)
+    # dv > 0 = prograde (speed up), dv < 0 = retrograde (slow down)
+    burns = [(ends['climb'], dv1), (ends['transfer'], dv2), (ends['parking'], dv3)]
+
+    return t, z, ends, burns
 
 
 if __name__ == '__main__':

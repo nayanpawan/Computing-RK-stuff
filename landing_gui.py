@@ -1,8 +1,8 @@
 import tkinter as tk
 import random
 import numpy as np
-from descent import simulate, R, apoapsis_altitude          # CHANGED: use the same R as the physics
-from landing import full_mission, R
+from descent import R, apoapsis_altitude          # use the same R as the physics
+from landing import full_mission
 
 W, H = 1600, 1000
 cx = W * 0.3
@@ -41,11 +41,22 @@ info = canvas.create_text(20, 20, anchor='nw', fill='white', font=('Consolas', 1
 # trapezoid corners relative to the satellite centre
 shape = [(-4, -6), (4, -6), (8, 6), (-8, 6)]
 
-def sat_points(px, py):
+def rotate_to_titan(px, py, local_pts):
+    # Turns points given relative to the satellite (local x = sideways, local y = towards Titan)
+    # into canvas pixels, so the shape's 'down' always points at Titan's centre.
+    dx = cx - px
+    dy = cy - py
+    d = np.hypot(dx, dy)
+    ux, uy = dx/d, dy/d        # unit vector from satellite towards Titan (local y)
+    tx, ty = uy, -ux  
     pts = []
-    for sx, sy in shape:
-        pts += [px + sx, py + sy]
+    for sx, sy in local_pts:
+        pts += [px + sx*tx + sy*ux, py + sx*ty + sy*uy]
     return pts
+
+def sat_points(px, py):
+    # wide face (y = +6) faces Titan, so it stays parallel to the surface tangent
+    return rotate_to_titan(px, py, shape)
 
 x_sat, y_sat = to_pixels(12e6, 2e6)      
 sat = canvas.create_polygon(sat_points(x_sat, y_sat), fill='white', outline='grey')
@@ -56,9 +67,30 @@ string_l = canvas.create_line(0, 0, 0, 0, fill='white', state='hidden')
 string_r = canvas.create_line(0, 0, 0, 0, fill='white', state='hidden')
 
 def chute_points(px, py):
-    top = py - 30          # canopy top, 30 px above the satellite
-    bottom = py - 20       # canopy bottom
-    return [px - 10, top,  px + 10, top,  px + 16, bottom,  px - 16, bottom]
+    return rotate_to_titan(px, py, [(-10, -30), (10, -30), (16, -20), (-16, -20)])
+
+# engine fireball: orange outer flame + yellow core, hidden except during a burn
+fire_outer = canvas.create_oval(0, 0, 0, 0, fill='orange red', outline='', state='hidden')
+fire_inner = canvas.create_oval(0, 0, 0, 0, fill='yellow', outline='', state='hidden')
+fire_frames = 15       # how many animation frames each fireball stays visible
+fire_left = 0          # frames left on the current fireball
+fire_dv = 0            # dv of the current burn (its sign sets the exhaust side)
+
+def draw_fireball(px, py, i, dv):
+    # Thrust is along +v for dv > 0 and along -v for dv < 0.
+    # Exhaust leaves opposite to the thrust, so the flame sits on that side.
+    vx, vy = z[2, i], -z[3, i]           # velocity in screen coords (y flipped)
+    v = np.hypot(vx, vy)
+    ex, ey = -np.sign(dv) * vx/v, -np.sign(dv) * vy/v   # unit vector of exhaust direction
+
+    fx, fy = px + 14*ex, py + 14*ey      # flame centre, just behind the engine
+    canvas.coords(fire_outer, fx - 7, fy - 7, fx + 7, fy + 7)
+    canvas.coords(fire_inner, fx - 3.5, fy - 3.5, fx + 3.5, fy + 3.5)
+    canvas.itemconfig(fire_outer, state='normal')
+    canvas.itemconfig(fire_inner, state='normal')
+    canvas.tag_raise(fire_outer)
+    canvas.tag_raise(fire_inner)
+
 
 target = None      # will hold the surface point once selected
 selected = False   # becomes True once the user has picked a point
@@ -97,7 +129,7 @@ canvas.bind('<Button>', on_click)
 apoapsis=apoapsis_altitude(np.radians(4.8834))/1000
 
 def run_simulation():
-    global t, z, ends
+    global t, z, ends,burns
     if not selected:
         return
 
@@ -105,13 +137,36 @@ def run_simulation():
     root.update_idletasks()
 
     theta_target = np.arctan2(target[1], target[0])
-    t, z, ends = full_mission(theta_target)
+    t, z, ends, burns = full_mission(theta_target)
 
     animate(0, x_sat, y_sat)
 
-def animate(i, prev_px, prev_py):
+
+phase_names = {'aerocapture': 'Aerocapture', 'climb': 'Climb to apoapsis',
+               'transfer': 'Transfer orbit', 'parking': 'Parking orbit',
+               'descent': 'Descent and landing'}
+
+def current_phase(i):
+    for name, end in ends.items():      # ends is ordered by mission phase
+        if i <= end:
+            return phase_names[name]
+    return phase_names['descent']
+
+
+def animate(i, prev_px, prev_py, prev_i=-1):
+    global fire_left, fire_dv
     i = min(i, len(t) - 1)
     px, py = to_pixels(z[0, i], z[1, i])
+
+    # start a fireball if a burn happened between the last frame and this one
+    for burn_i, dv in burns:
+        if prev_i < burn_i <= i:
+            fire_left = fire_frames
+            fire_dv = dv
+
+    if fire_left > 0:
+        draw_fireball(px, py, i, fire_dv)
+        fire_left -= 1
 
     # trail
     canvas.create_line(prev_px, prev_py, px, py, fill='cyan')
@@ -127,7 +182,7 @@ def animate(i, prev_px, prev_py):
     if h<=0:
         v_impact=v
         v=0
-    canvas.itemconfig(info, text=f't = {t[i]:1.0f} s\nSpeed = {v:1.0f} m/s\nAltitude = {max(h, 0)/1e3:1.0f} km' + (f'\nIMPACT SPEED =  {v_impact:1.0f} m/s')+ (f'\nApoapsis =  {apoapsis:1.0f} Km'))
+    canvas.itemconfig(info, text=f'Phase: {current_phase(i)}\nt = {t[i]:1.0f} s\nSpeed = {v:1.0f} m/s\nAltitude = {max(h, 0)/1e3:1.0f} km' + (f'\nIMPACT SPEED =  {v_impact:1.0f} m/s')+ (f'\nApoapsis =  {apoapsis:1.0f} Km'))
 
     if h < 450e3 and v < 400:
         canvas.itemconfig(chute, state='normal')
@@ -135,8 +190,8 @@ def animate(i, prev_px, prev_py):
         canvas.itemconfig(string_r, state='normal')
 
         canvas.coords(chute, *chute_points(px, py))
-        canvas.coords(string_l, px - 16, py - 20, px - 6, py - 6)   # canopy corner to satellite
-        canvas.coords(string_r, px + 16, py - 20, px + 6, py - 6)
+        canvas.coords(string_l, *rotate_to_titan(px, py, [(-16, -20), (-6, -6)]))   # canopy corner to satellite
+        canvas.coords(string_r, *rotate_to_titan(px, py, [(16, -20), (6, -6)]))
 
         canvas.tag_raise(chute)
         canvas.tag_raise(string_l)
@@ -144,7 +199,7 @@ def animate(i, prev_px, prev_py):
 
 
     if i < len(t) - 1:
-        root.after(frame_ms, animate, i + steps_per_frame, px, py)
+        root.after(frame_ms, animate, i + steps_per_frame, px, py, i)
 
 
 root.mainloop()
