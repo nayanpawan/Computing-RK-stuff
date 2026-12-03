@@ -8,6 +8,7 @@ rh0 = data.iloc[:, 1].values
 
 # exponential interpolating function for density#
 def atmospheric_profile(z):
+    #turning them into arraya allows for list of heights to be entered, feature used when testing code#
     z = np.atleast_1d(z)
     rho = np.zeros(len(z))
 

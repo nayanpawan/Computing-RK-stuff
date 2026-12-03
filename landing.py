@@ -3,17 +3,16 @@ import matplotlib.pyplot as plt
 from rk import solve_ivp
 from descent import (state_deriv_titan, hit_titan, initial_state, R, GM)
 
+#velocity required to maintain circular orbit#
 def v_circular(r):
     return np.sqrt(GM / r)
 
-def click_to_angle(tkx, tky, x0, y0):
-    x = tkx - x0
-    y = y0 - tky
-    return np.arctan2(y, x)
 
 def landing_angle(theta_burn, dv3, r_c, t0, dt = 1, return_traj=False):
     v_c = v_circular(r_c)
     z = np.array([r_c * np.cos(theta_burn), r_c * np.sin(theta_burn), -v_c * np.sin(theta_burn),v_c * np.cos(theta_burn)])
+    
+    #updates state of craft after burn#
     z = apply_burn(z, dv3)
     t5, z5 = solve_ivp(state_deriv_titan, t0, t0 + 40000, dt, z[:, np.newaxis], stop = hit_titan)
     phi = np.arctan2(z5[1, -1], z5[0, -1])
@@ -21,6 +20,8 @@ def landing_angle(theta_burn, dv3, r_c, t0, dt = 1, return_traj=False):
         return phi, z5      # angle AND trajectory
     return phi              # just the angle
 
+
+#function beign solved by secant method, to minimise landing error#
 def error_theta(theta_burn, target_angle, dv3, r_c, t0, dt):
     error = landing_angle(theta_burn, dv3, r_c, t0, dt) - target_angle
     if error > np.pi:
@@ -29,6 +30,7 @@ def error_theta(theta_burn, target_angle, dv3, r_c, t0, dt):
         error = error + 2 * np.pi
     return error
 
+#secant methid being pefromed to find optimum burn angle, relative to pos x axis#
 def find_theta_burn(target_angle, dv3, r_c, t0, dt = 1, tol = 1e-6, max_iter = 20):
     theta0 = target_angle - np.radians(86)
     theta1 = target_angle - np.radians(87)
@@ -44,6 +46,7 @@ def find_theta_burn(target_angle, dv3, r_c, t0, dt = 1, tol = 1e-6, max_iter = 2
             break
     return theta2 % (2 * np.pi)
 
+#changes state of satelite by applying relevant burn#
 def apply_burn(z, dv):
     z_new = z.copy() 
     v = np.sqrt(z[2]**2 + z[3]**2)
@@ -58,70 +61,63 @@ def passed_periapsis(t, z):
 def passed_apoapsis(t, z):
     return z[0]*z[2] + z[1]*z[3] < 0 
 
+#finds velocity chnge required to raise peri to new height#
 def dv_raise_periapsis(z, r_p):
     r_a = np.sqrt(z[0]**2 + z[1]**2)
     v_needed = np.sqrt(GM * (2/r_a - 2/(r_a + r_p)))
     dv1 = v_needed - np.sqrt(z[2]**2 + z[3]**2)
     return dv1
 
+#finds velocity chnge required to circularise orbit at req height#
 def dv_circularise(z):
     r = np.sqrt(z[0]**2 + z[1]**2)
     dv2 = v_circular(r) - np.sqrt(z[2]**2 + z[3]**2)
     return dv2
 
+# keep angles within 180 and -180 degrees#
 def wrap_angle(a):
-    # wrap an angle into [-pi, pi)
     return (a + np.pi) % (2*np.pi) - np.pi
 
-
+#this function uses all prev so it can be run simply in gui file#
 def full_mission(target_angle, beta=np.radians(4.883374480677808), r_park=R + 1000e3, dv3=-200, dt=1):
-    """Runs the whole mission and lands at target_angle (rad, measured from +x axis).
+    
+    # Run 1: entry until just after aerocapture periapsis#
+    t1, z1 = solve_ivp(state_deriv_titan, 0, 40000, dt,initial_state(beta), stop=passed_periapsis)
 
-    Returns
-    t    : 1D array of times for the whole mission
-    z    : 4xN array of states [x, y, vx, vy] for the whole mission
-    ends : dict of phase name -> index in t/z where that phase ends
-    """
-    # Run 1: entry until just after aerocapture periapsis
-    t1, z1 = solve_ivp(state_deriv_titan, 0, 40000, dt,
-                       initial_state(beta), stop=passed_periapsis)
-
-    # Run 2: climb out until apoapsis
-    t2, z2 = solve_ivp(state_deriv_titan, t1[-1], t1[-1] + 40000, dt,
-                       z1[:, -1:], stop=passed_apoapsis)
+    # Run 2: climb out until apoapsis#
+    t2, z2 = solve_ivp(state_deriv_titan, t1[-1], t1[-1] + 40000, dt, z1[:, -1:], stop=passed_apoapsis)
     z_apo = z2[:, -1]
 
-    # Burn 1: raise periapsis out of the atmosphere
+    # Burn 1: raise periapsis out of the atmosphere#
     dv1 = dv_raise_periapsis(z_apo, r_park)
     z_b1 = apply_burn(z_apo, dv1)
 
-    # Run 3: coast down to the new periapsis
-    t3, z3 = solve_ivp(state_deriv_titan, t2[-1], t2[-1] + 40000, dt,
-                       z_b1[:, np.newaxis], stop=passed_periapsis)
+    # Run 3: coast down to the new periapsis#
+    t3, z3 = solve_ivp(state_deriv_titan, t2[-1], t2[-1] + 40000, dt, z_b1[:, np.newaxis], stop=passed_periapsis)
     z_peri = z3[:, -1]
 
-    # Burn 2: circularise
+    # Burn 2: circularise#
     dv2 = dv_circularise(z_peri)
     z_circ = apply_burn(z_peri, dv2)
     r_c = np.hypot(z_circ[0], z_circ[1])
 
-    # Where on the circular orbit to do the deorbit burn
+    # Where on the circular orbit to do the deorbit burn#
     theta_burn = find_theta_burn(target_angle, dv3, r_c, t3[-1], dt)
 
-    # Run 4: coast on the circular orbit until reaching theta_burn
-    # (orbit is anticlockwise, so stop once the angle has just passed theta_burn)
-    T = 2*np.pi*np.sqrt(r_c**3 / GM)
+    # Run 4: coast on the circular orbit until reaching theta_burn#
+    # (orbit is anticlockwise, so stop once the angle has just passed theta_burn)#
+
+    T = 2*np.pi*np.sqrt(r_c**3 / GM)#Time period for circular orbit#
     t4, z4 = solve_ivp(state_deriv_titan, t3[-1], t3[-1] + 1.1*T, dt,
                    z_circ[:, np.newaxis],
                    stop=lambda t, z: 0 <= wrap_angle(np.arctan2(z[1], z[0]) - theta_burn) < 0.01)
 
-    # Burn 3 + Run 5: deorbit and descend until hitting the surface
+    # Burn 3 + Run 5: deorbit and descend until hitting the surface#
     z_b3 = apply_burn(z4[:, -1], dv3)
     t5, z5 = solve_ivp(state_deriv_titan, t4[-1], t4[-1] + 40000, dt,
                        z_b3[:, np.newaxis], stop=hit_titan)
 
-    # Stitch the runs together (drop the first point of each later run,
-    # it duplicates the last point of the previous run)
+    # it duplicates the last point of the previous run#
     runs = [(t1, z1), (t2, z2), (t3, z3), (t4, z4), (t5, z5)]
     names = ['aerocapture', 'climb', 'transfer', 'parking', 'descent']
     t_all = [t1]
@@ -142,14 +138,13 @@ def full_mission(target_angle, beta=np.radians(4.883374480677808), r_park=R + 10
     print(f'theta_burn = {np.degrees(theta_burn):.2f} deg, target = {np.degrees(target_angle):.2f} deg, '
           f'landed at {np.degrees(np.arctan2(z[1, -1], z[0, -1])):.2f} deg')
 
-    # burns: (index in t/z where the burn happens, dv in m/s along velocity)
     # dv > 0 = prograde (speed up), dv < 0 = retrograde (slow down)
     burns = [(ends['climb'], dv1), (ends['transfer'], dv2), (ends['parking'], dv3)]
 
     return t, z, ends, burns
 
 
-if __name__ == '__main__':
+#if __name__ == '__main__':
     beta = np.radians(4.883374480677808)   # from find_beta
     r_park = R + 1000e3                    # 1000 km parking orbit
     dt = 1

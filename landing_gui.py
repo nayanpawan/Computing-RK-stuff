@@ -15,7 +15,7 @@ R_px = R * scale         # Titan radius in pixels
 def to_pixels(x, y):                     # CHANGED: one place for scale, offset and y-flip
     return cx + x*scale, cy - y*scale
 
-
+#intialising tkinter window#
 root = tk.Tk()
 root.title('Titan Lander')
 root.config(bg='black')
@@ -23,27 +23,27 @@ root.config(bg='black')
 canvas = tk.Canvas(root, width=W, height=H, bg='black')
 canvas.pack()
 
-# stars
-for i in range(200):
+# random star pattern#
+for i in range(500):
     x = random.randint(0, W)
     y = random.randint(0, H)
-    size = random.choice([1, 1, 1, 2])      # mostly tiny, a few bigger
+    size = random.choice([1, 1,1,1,1,1,1,1,1,1, 2,2, 3])      # mostly tiny, a few bigger
     canvas.create_oval(x, y, x+size, y+size, fill='white', outline='')
 
-# Titan
+# Titan#
 canvas.create_oval(cx - R_px, cy - R_px, cx + R_px, cy + R_px, fill='orange', outline='')
 
-# speed / altitude readout
+# speed / altitude readout#
 info = canvas.create_text(20, 20, anchor='nw', fill='white', font=('Consolas', 14), text='')
 
 
-# satellite
+# satellite#
 # trapezoid corners relative to the satellite centre
 shape = [(-4, -6), (4, -6), (8, 6), (-8, 6)]
 
 def rotate_to_titan(px, py, local_pts):
-    # Turns points given relative to the satellite (local x = sideways, local y = towards Titan)
-    # into canvas pixels, so the shape's 'down' always points at Titan's centre.
+    # Turns points given relative to the satellite#
+    # into canvas pixels, so the shape's 'down' always points at Titan's centre#
     dx = cx - px
     dy = cy - py
     d = np.hypot(dx, dy)
@@ -92,17 +92,18 @@ def draw_fireball(px, py, i, dv):
     canvas.tag_raise(fire_inner)
 
 
-target = None      # will hold the surface point once selected
-selected = False   # becomes True once the user has picked a point
+target = None      # will hold the surface point once selected#
+selected = False   # becomes True once the user has picked a point#
 ring = 20
 
-steps_per_frame = 100      # simulation steps advanced each frame
-frame_ms = 10              # delay between frames, ms
+steps_per_frame = 100      # simulation steps advanced each frame#
+frame_ms = 10              # delay between frames, ms#
 
 
 def on_click(event):
     global target, selected
 
+#takes x and y of click point#
     dx = event.x - cx
     dy = event.y - cy
     dist = np.sqrt(dx**2 + dy**2)
@@ -154,6 +155,7 @@ def current_phase(i):
 
 
 def animate(i, prev_px, prev_py, prev_i=-1):
+    #animation of movement, trail and burns#
     global fire_left, fire_dv
     i = min(i, len(t) - 1)
     px, py = to_pixels(z[0, i], z[1, i])
@@ -184,6 +186,7 @@ def animate(i, prev_px, prev_py, prev_i=-1):
         v=0
     canvas.itemconfig(info, text=f'Phase: {current_phase(i)}\nt = {t[i]:1.0f} s\nSpeed = {v:1.0f} m/s\nAltitude = {max(h, 0)/1e3:1.0f} km' + (f'\nIMPACT SPEED =  {v_impact:1.0f} m/s')+ (f'\nApoapsis =  {apoapsis:1.0f} Km'))
 
+#deploy chute when close to atmosphere#
     if h < 450e3 and v < 400:
         canvas.itemconfig(chute, state='normal')
         canvas.itemconfig(string_l, state='normal')
