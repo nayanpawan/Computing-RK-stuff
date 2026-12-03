@@ -4,15 +4,15 @@ import matplotlib.pyplot as plt
 #task 5 msd solver#
 def state_deriv_msd(t,z):
     
-#     m = 2.0    # mass, kg
-#     c = 0.1    # damping coefficient, N s/m
-#     k = 0.2    # spring stiffness, N/m
+    m = 2.0    # mass, kg
+    c = 0.1    # damping coefficient, N s/m
+    k = 0.2    # spring stiffness, N/m
 
-#     dz1 = z[1]                           # dx/dt = v
-#     dz2 = -(c * z[1] + k * z[0]) / m     # dv/dt = -(c v + k x)/m
+    dz1 = z[1]                           # dx/dt = v
+    dz2 = -(c * z[1] + k * z[0]) / m     # dv/dt = -(c v + k x)/m
 
-#     dz = np.array([dz1, dz2])
-#     return dz
+    dz = np.array([dz1, dz2])
+    return dz
 
 #euler method solver#
 def step_euler(state_deriv,t,dt,z):
