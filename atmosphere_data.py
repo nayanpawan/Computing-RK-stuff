@@ -6,7 +6,7 @@ data = pd.read_csv('titan_atmosphere.txt', sep=r'\s+')
 z0 = data.iloc[:, 0].values
 rh0 = data.iloc[:, 1].values
 
-#interpolating function for density#
+# exponential interpolating function for density#
 def atmospheric_profile(z):
     z = np.atleast_1d(z)
     rho = np.zeros(len(z))
@@ -15,7 +15,8 @@ def atmospheric_profile(z):
 
     for i in range(len(z)):
         if z[i] >= 0 and z[i] <= z0[-1]:
-            rho[i] = np.interp(z[i], z0, rh0)
+#exponential interpolation works by using linear interpolating between log of density valiues#
+            rho[i] = np.interp(z[i], z0, np.log(rh0))
         else:
             rho[i] = 0
 
