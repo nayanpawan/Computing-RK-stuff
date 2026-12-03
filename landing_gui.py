@@ -2,6 +2,7 @@ import tkinter as tk
 import random
 import numpy as np
 from descent import simulate, R, apoapsis_altitude          # CHANGED: use the same R as the physics
+from landing import full_mission, R
 
 W, H = 1600, 1000
 cx = W * 0.3
@@ -60,10 +61,15 @@ def chute_points(px, py):
     return [px - 10, top,  px + 10, top,  px + 16, bottom,  px - 16, bottom]
 
 target = None      # will hold the surface point once selected
+selected = False   # becomes True once the user has picked a point
 ring = 20
 
+steps_per_frame = 100      # simulation steps advanced each frame
+frame_ms = 10              # delay between frames, ms
+
+
 def on_click(event):
-    global target
+    global target, selected
 
     dx = event.x - cx
     dy = event.y - cy
@@ -83,15 +89,25 @@ def on_click(event):
     canvas.create_oval(sx-4, sy-4, sx+4, sy+4, fill='red', outline='')
     canvas.unbind('<Button>')       # ignore any further clicks
 
+    selected = True
+    run_simulation()
+
 canvas.bind('<Button>', on_click)
 
-
-t, z = simulate(np.radians(4.8834),tend=60000)
-
-steps_per_frame = 100      # simulation steps advanced each frame
-frame_ms = 10             # delay between frames, ms
-
 apoapsis=apoapsis_altitude(np.radians(4.8834))/1000
+
+def run_simulation():
+    global t, z, ends
+    if not selected:
+        return
+
+    canvas.itemconfig(info, text='Simulating...')
+    root.update_idletasks()
+
+    theta_target = np.arctan2(target[1], target[0])
+    t, z, ends = full_mission(theta_target)
+
+    animate(0, x_sat, y_sat)
 
 def animate(i, prev_px, prev_py):
     i = min(i, len(t) - 1)
@@ -130,7 +146,5 @@ def animate(i, prev_px, prev_py):
     if i < len(t) - 1:
         root.after(frame_ms, animate, i + steps_per_frame, px, py)
 
-
-animate(0, x_sat, y_sat)
 
 root.mainloop()

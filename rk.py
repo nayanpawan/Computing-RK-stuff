@@ -37,7 +37,7 @@ def step_rk(state_deriv,t,dt,z):
     
     return znext
 
-def solve_ivp(state_deriv,t0,tend,dt,z0,method='RK',stop='none'):
+def solve_ivp(state_deriv,t0,tend,dt,z0,method='RK',stop='None'):
     
     # Set initial conditions
     t = np.array([t0])
