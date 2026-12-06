@@ -3,34 +3,38 @@ from rk import solve_ivp
 from atmosphere_data import atmospheric_profile
 import matplotlib.pyplot as plt
 
-#constants#
+# Aerocapture at Titan: finds the entry angle beta that makes the craft
+# end up with a 9000 km apoapsis after its first pass through the atmosphere.
 
-m=2000
-GM=8.97e12
-R=2574e3
-Cd=1.2
-A=14
-x0=12e6
-y0=2e6
-V=-6.5e3
+# constants
+m=2000          # spacecraft mass, kg
+GM=8.97e12      # Titan's gravitational parameter (G * mass of Titan), m^3/s^2
+R=2574e3        # Titan's radius, m
+Cd=1.2          # drag coefficient
+A=14            # reference area for drag, m^2
+x0=12e6         # starting x position, m (measured from Titan's centre)
+y0=2e6          # starting y position, m
+V=-6.5e3        # entry speed, m/s (negative so the craft heads towards Titan, in -x)
 
-#diff eq solver for titan orbit/entry physics#
 
 def state_deriv_titan(t, z):
+    #Derivatives for the craft's motion around Titan, with gravity and drag.
+
 
     x = z[0]
     y = z[1]
     vx = z[2]
     vy = z[3]
 
-#calculating variables used in physics model#
-
+    # distance from Titan's centre, altitude, speed and air density
     r = np.sqrt(x**2 + y**2)
     h = r - R
     v = np.sqrt(vx**2 + vy**2)
-    rho = atmospheric_profile(h)[0]
+    rho = atmospheric_profile(h)[0]     # [0] because atmospheric_profile returns an array
 
-#decomposing 2 second order into 4 first order ODEs#
+    # the two 2nd order equations (x and y) split into four 1st order ODEs
+    # acceleration = gravity (inverse square, pointing at Titan's centre)
+    #              + drag (0.5 rho v^2 Cd A, pointing opposite the velocity)
 
     dx = vx
     dy = vy
@@ -39,93 +43,115 @@ def state_deriv_titan(t, z):
 
     return np.array([dx, dy, dvx, dvy])
 
-#checks if its hit titan, help reduce sim time for invalid runs#
 
+# stop condition for solve_ivp: True once the craft is below the surface,
+# so crashed runs end straight away instead of wasting sim time
 def hit_titan(t, z):
     r = np.sqrt(z[0]**2 + z[1]**2)
     return r < R
 
 
-# initial state for a given flight path angle beta
+# initial state for a given flight path angle beta (radians)
+# beta tilts the entry velocity away from the -x direction
+# returned as a column vector because solve_ivp needs shape (4, 1)
 def initial_state(beta):
     return np.array([[x0], [y0], [V*np.cos(beta)], [-V*np.sin(beta)]])
 
 
 def apoapsis_altitude(beta):
-    #solves entire path for a given angle#
+    #Apoapsis altitude (m) after aerocapture for entry angle beta.
+
+    # simulate the whole path: t from 0 to 40000 s with a 1 s time step
     t, z = solve_ivp(state_deriv_titan, 0, 40000, 1, initial_state(beta), stop=hit_titan)
     r = np.sqrt(z[0]**2 + z[1]**2)
 
-    #checking if at end of simu the satelite has crashed#
+    # check if the satellite has crashed by the end of the sim
     if r[-1] < R:
         print(f'  beta = {np.degrees(beta):.4f} deg: crashed')
         return 0
 
-    # finding apoapsis by finding max after periapsis#
+    # apoapsis = furthest point after periapsis (the closest point)
     i_peri = np.argmin(r)
     i_apo = i_peri + np.argmax(r[i_peri:])
 
-    #if apoapsis is at end of flight path then either sim time wasn't long enough, crashed or escaped#
+    # if the furthest point is the last point then it never turned back,
+    # so either the sim time wasn't long enough or the craft escaped
     if i_apo == len(r) - 1:
         print(f'  beta = {np.degrees(beta):.4f} deg: apoapsis not reached (escaped or tend too short)')
 
     return r[i_apo] - R
 
+
 def find_beta(H, beta0, beta1, tol=1e2, max_iter=20):
+    #Secant method to find the beta that gives an apoapsis altitude of H.
+
+    # error = how far each guess's apoapsis is from the target
     f0 = apoapsis_altitude(beta0) - H
     f1 = apoapsis_altitude(beta1) - H
 
     for i in range(max_iter):
+        # if both errors are equal the secant step divides by zero, so give up
         if f1 == f0:
             print('secant failed: f1 = f0')
             return beta1
 
-        #secant approximation#
-        #approximate between two initial guesses#
+        # secant step: draw a straight line through the last two (beta, error)
+        # points and take where it crosses zero as the next guess
         beta2 = beta1 - f1*(beta1 - beta0)/(f1 - f0)
         f2 = apoapsis_altitude(beta2) - H
         print(f'iter {i}: beta = {np.degrees(beta2):.4f} deg, error = {f2/1e3:.3f} km')
 
-        #at end of approx if val under tolerance then return#
+        # close enough to the target, so return this beta
         if abs(f2) < tol:
             return beta2
 
+        # shift the guesses along for the next iteration
         beta0, f0 = beta1, f1
         beta1, f1 = beta2, f2
 
     print('did not converge')
     return beta2
 
+
+# runs one full trajectory for a given beta (time step and end time can be changed)
 def simulate(beta, dt=1, tend=40000):
     t, z = solve_ivp(state_deriv_titan, 0, tend, dt, initial_state(beta), stop=hit_titan)
     return t, z
 
+
 if __name__ =='__main__':
 
-    H = 9000e3
+    H = 9000e3          # target apoapsis altitude, m (9000 km)
     prev_beta = None
     prev_apo = 0
 
 
+    # coarse scan over beta to find two values either side of the target
+    # (this narrow range came from earlier, wider sweeps)
     for beta_deg in np.arange(4.880, 4.890, 0.0005):
         apo = apoapsis_altitude(np.radians(beta_deg))
         print(f'{beta_deg:.4f} deg -> {apo/1e3:.3f} km')
 
-        #check beta values lead to orbit further from apo stop#
+        # once the apoapsis goes above H (and the previous run didn't crash),
+        # the answer is between the previous beta and this one, so stop scanning
         if apo > H and prev_apo > 0:
             break
         prev_beta = beta_deg
         prev_apo = apo
 
+    # refine using the secant method, starting from the two bracketing values
     beta = find_beta(H, np.radians(prev_beta), np.radians(beta_deg))
     print('beta =', np.degrees(beta), 'deg')
 
-    #checking orbit for specific beta#
+    # can be uncommented to check the orbit for a specific beta without re-running the search
     #beta = np.radians(4.883374480677808)
 
+    # longer run (80000 s) so the plot shows more of the orbit after capture
     t, z = solve_ivp(state_deriv_titan, 0, 80000, 1, initial_state(beta), stop=hit_titan)
+    # apoapsis error in km compared to the 9000 km target (handy to check in the debugger)
     error=apoapsis_altitude(beta)/1000-9000
 
+    # plot Titan and the trajectory
     plt.figure()
     theta = np.linspace(0, 2*np.pi, 500)
     plt.fill(R*np.cos(theta)/1e3, R*np.sin(theta)/1e3, color='orange', label='Titan')
@@ -135,6 +161,9 @@ if __name__ =='__main__':
     plt.ylabel('y, km')
     plt.legend()
     plt.show()
+
+    # Earlier plot: trajectories for a range of beta values,
+    # used to find roughly which beta gives capture instead of a crash or escape
     # plt.figure()
 
     # # draw Titan as a filled orange circle
@@ -149,7 +178,7 @@ if __name__ =='__main__':
 
     #     plt.plot(z[0]/1e3, z[1]/1e3, label=f'β = {beta_deg}°')
 
-    
+
     # ax = plt.gca()
     # ax.set_aspect('equal')            # keeps Titan round
     # ax.set_xlim(-6000, 14000)         # km: from Titan's far side out to the start point
