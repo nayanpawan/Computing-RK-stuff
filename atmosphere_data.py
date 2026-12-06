@@ -17,7 +17,7 @@ def atmospheric_profile(z):
     for i in range(len(z)):
         if z[i] >= 0 and z[i] <= z0[-1]:
 #exponential interpolation works by using linear interpolating between log of density valiues#
-            rho[i] = np.interp(z[i], z0, np.log(rh0))
+            rho[i] = np.exp(np.interp(z[i], z0, np.log(rh0)))
         else:
             rho[i] = 0
 

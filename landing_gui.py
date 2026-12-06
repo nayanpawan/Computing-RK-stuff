@@ -75,6 +75,7 @@ fire_inner = canvas.create_oval(0, 0, 0, 0, fill='yellow', outline='', state='hi
 fire_frames = 15       # how many animation frames each fireball stays visible
 fire_left = 0          # frames left on the current fireball
 fire_dv = 0            # dv of the current burn (its sign sets the exhaust side)
+fire_i=0
 
 def draw_fireball(px, py, i, dv):
     # Thrust is along +v for dv > 0 and along -v for dv < 0.
@@ -99,16 +100,44 @@ ring = 20
 steps_per_frame = 100      # simulation steps advanced each frame#
 frame_ms = 10              # delay between frames, ms#
 
+run_count=0
+colours=['magenta','blue','green']
+run_tags=[]
+
+run_info = []        # details of the runs on screen, oldest first
+
+def draw_panel():
+    canvas.delete('panel')                       # clear old rows, then redraw from run_info
+    px0, py0 = 20, 230                        # top-left of the panel
+    for k, r in enumerate(run_info):
+        y = py0 + k*60
+        canvas.create_rectangle(px0, y, px0 + 12, y + 40,
+                                fill=r['colour'], outline='', tags='panel')
+        canvas.create_text(px0 + 22, y, anchor='nw', fill='white',
+                           font=('Consolas', 12), tags='panel',
+                           text=f"Burn: ({r['burn_x']:8.1f}, {r['burn_y']:8.1f}) km\n"
+                                f"Land: ({r['land_x']:8.1f}, {r['land_y']:8.1f}) km")
 
 def on_click(event):
-    global target, selected
+    global target, selected, run_count, fire_left
 
-#takes x and y of click point#
+    #takes x and y of click point#
     dx = event.x - cx
     dy = event.y - cy
     dist = np.sqrt(dx**2 + dy**2)
     if abs(dist - R_px) > ring:
         return                   # outside the clickable ring: ignore
+
+    # new run: keep at most 3 on screen#
+    run_count += 1
+    run_tags.append(f'run{run_count}')
+    if len(run_tags) > 3:
+        canvas.delete(run_tags.pop(0))      # remove oldest run's trail, target and burn marker
+
+    # hide parachute and fireball left over from the previous landing#
+    fire_left = 0
+    for item in (chute, string_l, string_r, fire_outer, fire_inner):
+        canvas.itemconfig(item, state='hidden')
 
     # closest point on Titan's surface (pixels)
     sx = cx + R_px * dx/dist
@@ -119,18 +148,24 @@ def on_click(event):
     y = -(sy - cy) / scale
     target = (x, y)
 
-    canvas.create_oval(sx-4, sy-4, sx+4, sy+4, fill='red', outline='')
-    canvas.unbind('<Button>')       # ignore any further clicks
+    # target dot in this run's colour, tagged so it is removed with the run#
+    canvas.create_oval(sx-4, sy-4, sx+4, sy+4, fill=colours[run_count % 3], outline='', tags=f'run{run_count}')
+    canvas.unbind('<Button>')       # ignore clicks until this run finishes
 
     selected = True
+
+    if len(run_info) == 3:
+        run_info.pop(0)                          # oldest row goes with its path
+        draw_panel()
+
     run_simulation()
 
 canvas.bind('<Button>', on_click)
 
-apoapsis=apoapsis_altitude(np.radians(4.8834))/1000
+apoapsis=apoapsis_altitude(np.radians(4.883188968659777))/1000
 
 def run_simulation():
-    global t, z, ends,burns
+    global t, z, ends, burns
     if not selected:
         return
 
@@ -139,6 +174,24 @@ def run_simulation():
 
     theta_target = np.arctan2(target[1], target[0])
     t, z, ends, burns = full_mission(theta_target)
+
+    # deorbit burn marker (burn 3 = last in burns), kept with this run#
+    i_b3 = burns[-1][0]
+    run_info.append({'colour': colours[run_count % 3],
+                     'burn_x': z[0, i_b3] / 1e3,
+                     'burn_y': z[1, i_b3] / 1e3,
+                     'land_x': z[0, -1] / 1e3,
+                     'land_y': z[1, -1] / 1e3})
+    bx, by = to_pixels(z[0, i_b3], z[1, i_b3])
+    canvas.create_rectangle(bx-4, by-4, bx+4, by+4,
+                            fill=colours[run_count % 3], outline='',
+                            tags=f'run{run_count}')
+
+    t, z, ends, burns = full_mission(theta_target)
+
+    i_b3 = burns[-1][0]                          # deorbit burn index
+    xb, yb = z[0, i_b3], z[1, i_b3]
+    xl, yl = z[0, -1], z[1, -1]                  # landing point = last point
 
     animate(0, x_sat, y_sat)
 
@@ -156,22 +209,33 @@ def current_phase(i):
 
 def animate(i, prev_px, prev_py, prev_i=-1):
     #animation of movement, trail and burns#
-    global fire_left, fire_dv
+    global fire_left, fire_dv, fire_i
     i = min(i, len(t) - 1)
     px, py = to_pixels(z[0, i], z[1, i])
 
     # start a fireball if a burn happened between the last frame and this one
     for burn_i, dv in burns:
-        if prev_i < burn_i <= i:
+        if prev_i < burn_i <= i:                        # any burn: start flame
             fire_left = fire_frames
             fire_dv = dv
+            fire_i = burn_i
+
+            if burn_i == burns[-1][0]:                  # deorbit burn only: add square
+                bx, by = to_pixels(z[0, burn_i], z[1, burn_i])
+                canvas.create_rectangle(bx-4, by-4, bx+4, by+4,
+                                        fill=colours[run_count % 3], outline='',
+                                        tags=f'run{run_count}')
 
     if fire_left > 0:
-        draw_fireball(px, py, i, fire_dv)
+        bx, by = to_pixels(z[0, fire_i], z[1, fire_i])           # stored burn point, not px, py
+        draw_fireball(bx, by, fire_i, fire_dv)
         fire_left -= 1
+        if fire_left == 0:
+            canvas.itemconfig(fire_outer, state='hidden')
+            canvas.itemconfig(fire_inner, state='hidden')
 
     # trail
-    canvas.create_line(prev_px, prev_py, px, py, fill='cyan')
+    canvas.create_line(prev_px, prev_py, px, py,fill=colours[run_count % 3], tags=f'run{run_count}')
 
     # move satellite
     canvas.coords(sat, *sat_points(px, py))
@@ -203,6 +267,9 @@ def animate(i, prev_px, prev_py, prev_i=-1):
 
     if i < len(t) - 1:
         root.after(frame_ms, animate, i + steps_per_frame, px, py, i)
-
+    else:
+        canvas.bind('<Button>', on_click)
+        draw_panel()                             # landing done: add this run's row
+        
 
 root.mainloop()

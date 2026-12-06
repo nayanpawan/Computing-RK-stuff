@@ -71,7 +71,7 @@ def apoapsis_altitude(beta):
 
     return r[i_apo] - R
 
-def find_beta(H, beta0, beta1, tol=1e3, max_iter=20):
+def find_beta(H, beta0, beta1, tol=1e2, max_iter=20):
     f0 = apoapsis_altitude(beta0) - H
     f1 = apoapsis_altitude(beta1) - H
 
@@ -107,9 +107,9 @@ if __name__ =='__main__':
     prev_apo = 0
 
 
-    for beta_deg in np.arange(4.88337, 4.88338, 1e-6):
+    for beta_deg in np.arange(4.880, 4.890, 0.0005):
         apo = apoapsis_altitude(np.radians(beta_deg))
-        print(f'{beta_deg:.3f} deg -> {apo/1e3:.1f} km')
+        print(f'{beta_deg:.4f} deg -> {apo/1e3:.3f} km')
 
         #check beta values lead to orbit further from apo stop#
         if apo > H and prev_apo > 0:
@@ -121,9 +121,10 @@ if __name__ =='__main__':
     print('beta =', np.degrees(beta), 'deg')
 
     #checking orbit for specific beta#
-    # beta = np.radians(4.883374480677808)
+    #beta = np.radians(4.883374480677808)
 
     t, z = solve_ivp(state_deriv_titan, 0, 80000, 1, initial_state(beta), stop=hit_titan)
+    error=apoapsis_altitude(beta)/1000-9000
 
     plt.figure()
     theta = np.linspace(0, 2*np.pi, 500)
@@ -134,3 +135,26 @@ if __name__ =='__main__':
     plt.ylabel('y, km')
     plt.legend()
     plt.show()
+    # plt.figure()
+
+    # # draw Titan as a filled orange circle
+    # theta = np.linspace(0, 2*np.pi, 500)
+    # plt.fill(R*np.cos(theta)/1e3, R*np.sin(theta)/1e3, color='orange', label='Titan')
+
+    # for beta_deg in [3,4,4.5,4.8,4.9,5]:
+    #     beta = np.radians(beta_deg)
+    #     z0 = np.array([[x0], [y0], [V*np.cos(beta)], [-V*np.sin(beta)]])
+
+    #     t, z = solve_ivp(state_deriv_titan, 0, 3000, 0.1, z0, stop=hit_titan)
+
+    #     plt.plot(z[0]/1e3, z[1]/1e3, label=f'β = {beta_deg}°')
+
+    
+    # ax = plt.gca()
+    # ax.set_aspect('equal')            # keeps Titan round
+    # ax.set_xlim(-6000, 14000)         # km: from Titan's far side out to the start point
+    # ax.set_ylim(-6000, 6000)
+    # plt.xlabel('x, km')
+    # plt.ylabel('y, km')
+    # plt.legend()
+    # plt.show()

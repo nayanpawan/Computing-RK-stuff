@@ -79,7 +79,7 @@ def wrap_angle(a):
     return (a + np.pi) % (2*np.pi) - np.pi
 
 #this function uses all prev so it can be run simply in gui file#
-def full_mission(target_angle, beta=np.radians(4.883374480677808), r_park=R + 1000e3, dv3=-200, dt=1):
+def full_mission(target_angle, beta=np.radians(4.883188968659777), r_park=R + 1000e3, dv3=-200, dt=1):
     
     # Run 1: entry until just after aerocapture periapsis#
     t1, z1 = solve_ivp(state_deriv_titan, 0, 40000, dt,initial_state(beta), stop=passed_periapsis)
@@ -144,7 +144,7 @@ def full_mission(target_angle, beta=np.radians(4.883374480677808), r_park=R + 10
     return t, z, ends, burns
 
 
-#if __name__ == '__main__':
+if __name__ == '__main__':
     beta = np.radians(4.883374480677808)   # from find_beta
     r_park = R + 1000e3                    # 1000 km parking orbit
     dt = 1
