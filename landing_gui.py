@@ -36,8 +36,13 @@ for i in range(500):
     size = random.choice([1, 1,1,1,1,1,1,1,1,1, 2,2, 3])      # mostly tiny, a few bigger
     canvas.create_oval(x, y, x+size, y+size, fill='white', outline='')
 
+#Orange haze for atmosphere
+R_atm_px = (R + 2200e3) * scale
+canvas.create_oval(cx - R_atm_px, cy - R_atm_px, cx + R_atm_px, cy + R_atm_px, fill='#664200', outline='')
+
 # Titan
 canvas.create_oval(cx - R_px, cy - R_px, cx + R_px, cy + R_px, fill='orange', outline='')
+
 
 # speed / altitude readout in the top left
 info = canvas.create_text(20, 20, anchor='nw', fill='white', font=('Consolas', 14), text='')
@@ -197,18 +202,9 @@ def run_simulation():
                      'burn_y': z[1, i_b3] / 1e3,
                      'land_x': z[0, -1] / 1e3,
                      'land_y': z[1, -1] / 1e3})
-    bx, by = to_pixels(z[0, i_b3], z[1, i_b3])
-    canvas.create_rectangle(bx-4, by-4, bx+4, by+4,
-                            fill=colours[run_count % 3], outline='',
-                            tags=f'run{run_count}')
 
-    # NOTE: this runs the same mission a second time and gives the same result,
-    # and xb, yb, xl, yl below aren't used - left over from an earlier version
-    t, z, ends, burns = full_mission(theta_target)
 
     i_b3 = burns[-1][0]                          # deorbit burn index
-    xb, yb = z[0, i_b3], z[1, i_b3]
-    xl, yl = z[0, -1], z[1, -1]                  # landing point = last point
 
     # start the animation from the first point
     animate(0, x_sat, y_sat)

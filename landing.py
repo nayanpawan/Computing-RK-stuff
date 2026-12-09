@@ -108,7 +108,7 @@ def wrap_angle(a):
     return (a + np.pi) % (2*np.pi) - np.pi
 
 
-def full_mission(target_angle, beta=np.radians(4.883188968659777), r_park=R + 1000e3, dv3=-200, dt=1):
+def full_mission(target_angle, beta=np.radians(4.883814989244132), r_park=R + 1000e3, dv3=-200, dt=1):
     #Runs the whole mission and lands at target_angle (radians).
 
     #Returns:
@@ -188,7 +188,7 @@ def full_mission(target_angle, beta=np.radians(4.883188968659777), r_park=R + 10
 # Test code - the mission done step by step (same as full_mission) so each
 # stage can be checked and plotted separately
 if __name__ == '__main__':
-    beta = np.radians(4.883374480677808)   # from find_beta
+    beta = np.radians(4.883814989244132)   # from find_beta
     r_park = R + 1000e3                    # 1000 km parking orbit
     dt = 1
 

@@ -1,4 +1,5 @@
 import numpy as np
+import pandas as pd
 from rk import solve_ivp
 from atmosphere_data import atmospheric_profile
 import matplotlib.pyplot as plt
@@ -8,7 +9,9 @@ import matplotlib.pyplot as plt
 
 # constants
 m=2000          # spacecraft mass, kg
-GM=8.97e12      # Titan's gravitational parameter (G * mass of Titan), m^3/s^2
+G = 6.674e-11       # gravitational constant, m^3/(kg s^2)
+M = 1.345e23        # mass of Titan, kg
+GM = G*M            # Titan's gravitational parameter, m^3/s^2
 R=2574e3        # Titan's radius, m
 Cd=1.2          # drag coefficient
 A=14            # reference area for drag, m^2
@@ -58,11 +61,11 @@ def initial_state(beta):
     return np.array([[x0], [y0], [V*np.cos(beta)], [-V*np.sin(beta)]])
 
 
-def apoapsis_altitude(beta):
+def apoapsis_altitude(beta,dt=1):
     #Apoapsis altitude (m) after aerocapture for entry angle beta.
 
-    # simulate the whole path: t from 0 to 40000 s with a 1 s time step
-    t, z = solve_ivp(state_deriv_titan, 0, 40000, 1, initial_state(beta), stop=hit_titan)
+    # simulate the whole path: t from 0 to 40000 s with a dt s time step/ default of 1
+    t, z = solve_ivp(state_deriv_titan, 0, 40000, dt, initial_state(beta), stop=hit_titan)
     r = np.sqrt(z[0]**2 + z[1]**2)
 
     # check if the satellite has crashed by the end of the sim
@@ -71,8 +74,9 @@ def apoapsis_altitude(beta):
         return 0
 
     # apoapsis = furthest point after periapsis (the closest point)
-    i_peri = np.argmin(r)
-    i_apo = i_peri + np.argmax(r[i_peri:])
+    rv = z[0]*z[2] + z[1]*z[3]        # same sign as dr/dt
+    i_peri = np.argmax(rv > 0)         # first point moving outwards = first periapsis
+    i_apo = i_peri + np.argmax(rv[i_peri:] < 0)   # first point moving inwards = apoapsis
 
     # if the furthest point is the last point then it never turned back,
     # so either the sim time wasn't long enough or the craft escaped
@@ -120,6 +124,26 @@ def simulate(beta, dt=1, tend=40000):
 
 
 if __name__ =='__main__':
+
+
+    # beta_test = np.radians(4.883188968659777)
+    # apo_ref = apoapsis_altitude(beta_test, 0.25)          # reference solution
+
+    # dts = np.geomspace(0.5, 60, 25)                       # 25 values evenly spaced on a log axis
+    # errors = []
+    # for dt in dts:
+    #     apo = apoapsis_altitude(beta_test, dt)
+    #     errors.append(abs(apo - apo_ref) / 1e3)           # km
+    #     print(f'dt = {dt:.2f}: error = {errors[-1]:.4f} km', flush=True)
+    # errors = np.array(errors)
+
+    # plt.figure()
+    # plt.loglog(dts, errors, 'o-')
+    # plt.axhline(1, color='r', linestyle='--', label='1 km tolerance')
+    # plt.xlabel('dt, s'); plt.ylabel('|apoapsis error|, km')
+    # plt.grid(True, which='both'); plt.legend()
+    # plt.savefig('convergence.png', dpi=300)
+    # plt.show()
 
     H = 9000e3          # target apoapsis altitude, m (9000 km)
     prev_beta = None
