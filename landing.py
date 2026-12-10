@@ -9,6 +9,7 @@ from descent import (state_deriv_titan, hit_titan, initial_state, R, GM)
 # The deorbit burn position is chosen with the secant method so the craft
 # lands at a target angle on the surface.
 
+beta_launch=4.883942968308133
 
 # speed needed for a circular orbit at radius r
 def v_circular(r):
@@ -54,6 +55,9 @@ def find_theta_burn(target_angle, dv3, r_c, t0, dt = 1, tol = 1e-6, max_iter = 2
     error1 = error_theta(theta1, target_angle,dv3, r_c, t0, dt)
     for i in range(max_iter):
         # secant step, then shift the last two guesses along
+        if error1==error0:
+            print('Secant failed')
+            return theta1%(2*np.pi)
         theta2 = theta1 - error1 * ((theta1 - theta0)/(error1 - error0))
         theta0 = theta1
         theta1 = theta2
@@ -87,11 +91,11 @@ def passed_apoapsis(t, z):
     return z[0]*z[2] + z[1]*z[3] < 0
 
 
-# velocity change needed at apoapsis to raise periapsis to radius r_p
-# uses vis-viva: v^2 = GM(2/r - 1/a), with a = (r_a + r_p)/2 for the new orbit
-def dv_raise_periapsis(z, r_p):
+# velocity change needed at apoapsis to raise periapsis to radius r_park
+# uses vis-viva: v^2 = GM(2/r - 1/a), with a = (r_a + r_park)/2 for the new orbit
+def dv_raise_periapsis(z, r_park):
     r_a = np.sqrt(z[0]**2 + z[1]**2)
-    v_needed = np.sqrt(GM * (2/r_a - 2/(r_a + r_p)))
+    v_needed = np.sqrt(GM * (2/r_a - 2/(r_a + r_park)))
     dv1 = v_needed - np.sqrt(z[2]**2 + z[3]**2)
     return dv1
 
@@ -108,7 +112,7 @@ def wrap_angle(a):
     return (a + np.pi) % (2*np.pi) - np.pi
 
 
-def full_mission(target_angle, beta=np.radians(4.883814989244132), r_park=R + 1000e3, dv3=-200, dt=1):
+def full_mission(target_angle, beta=np.radians(beta_launch), r_park=R + 1000e3, dv3=-200, dt=1):
     #Runs the whole mission and lands at target_angle (radians).
 
     #Returns:

@@ -2,7 +2,7 @@ import tkinter as tk
 import random
 import numpy as np
 from descent import R, apoapsis_altitude          # use the same R as the physics
-from landing import full_mission
+from landing import full_mission, beta_launch
 
 # Tkinter GUI: click a point on Titan's surface and the lander flies the full
 # mission (aerocapture, parking orbit, deorbit) and lands there.
@@ -180,7 +180,7 @@ def on_click(event):
 canvas.bind('<Button>', on_click)
 
 # apoapsis for the readout - runs the aerocapture once at startup (same beta as full_mission)
-apoapsis=apoapsis_altitude(np.radians(4.883188968659777))/1000
+apoapsis=apoapsis_altitude(np.radians(beta_launch))/1000
 
 # runs the physics for the chosen target, then starts the animation
 def run_simulation():
@@ -269,7 +269,7 @@ def animate(i, prev_px, prev_py, prev_i=-1):
     if h<=0:
         v_impact=v
         v=0
-    canvas.itemconfig(info, text=f'Phase: {current_phase(i)}\nt = {t[i]:1.0f} s\nSpeed = {v:1.0f} m/s\nAltitude = {max(h, 0)/1e3:1.0f} km' + (f'\nIMPACT SPEED =  {v_impact:1.0f} m/s')+ (f'\nApoapsis =  {apoapsis:1.0f} Km'))
+    canvas.itemconfig(info, text=f'Phase: {current_phase(i)}\nt = {t[i]:1.0f} s\nSpeed = {v:.1f} m/s\nAltitude = {max(h, 0)/1e3:1.0f} km' + (f'\nIMPACT SPEED =  {v_impact:.1f} m/s')+ (f'\nApoapsis =  {apoapsis:1.0f} Km'))
 
     # parachute is only for show - the physics has no parachute drag
     # it appears once the craft is low (below 450 km) and has slowed below 400 m/s

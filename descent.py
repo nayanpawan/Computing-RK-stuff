@@ -10,7 +10,7 @@ import matplotlib.pyplot as plt
 # constants
 m=2000          # spacecraft mass, kg
 G = 6.674e-11       # gravitational constant, m^3/(kg s^2)
-M = 1.345e23        # mass of Titan, kg
+M = 1.3452e23        # mass of Titan, kg
 GM = G*M            # Titan's gravitational parameter, m^3/s^2
 R=2574e3        # Titan's radius, m
 Cd=1.2          # drag coefficient
@@ -61,30 +61,68 @@ def initial_state(beta):
     return np.array([[x0], [y0], [V*np.cos(beta)], [-V*np.sin(beta)]])
 
 
-def apoapsis_altitude(beta,dt=1):
-    #Apoapsis altitude (m) after aerocapture for entry angle beta.
+# def apoapsis_altitude(beta,dt=1):
+#     #Apoapsis altitude (m) after aerocapture for entry angle beta.
 
-    # simulate the whole path: t from 0 to 40000 s with a dt s time step/ default of 1
-    t, z = solve_ivp(state_deriv_titan, 0, 40000, dt, initial_state(beta), stop=hit_titan)
+#     # simulate the whole path: t from 0 to 40000 s with a dt s time step/ default of 1
+#     t, z = solve_ivp(state_deriv_titan, 0, 40000, dt, initial_state(beta), stop=hit_titan)
+#     r = np.sqrt(z[0]**2 + z[1]**2)
+
+#     # check if the satellite has crashed by the end of the sim
+#     if r[-1] < R:
+#         print(f'  beta = {np.degrees(beta):.4f} deg: crashed')
+#         return 0
+
+#     # apoapsis = furthest point after periapsis (the closest point)
+#     rv = z[0]*z[2] + z[1]*z[3]        # same sign as dr/dt
+#     i_peri = np.argmax(rv > 0)         # first point moving outwards = first periapsis
+#     i_apo = i_peri + np.argmax(rv[i_peri:] < 0)   # first point moving inwards = apoapsis
+
+#     # if the furthest point is the last point then it never turned back,
+#     # so either the sim time wasn't long enough or the craft escaped
+#     if i_apo == len(r) - 1:
+#         print(f'  beta = {np.degrees(beta):.4f} deg: apoapsis not reached (escaped or tend too short)')
+
+#     return r[i_apo] - R
+
+
+def exited_atmosphere(t, z):
     r = np.sqrt(z[0]**2 + z[1]**2)
+    rv = z[0]*z[2] + z[1]*z[3]          # same sign as dr/dt, > 0 means moving outwards
+    return (r - R > 2200000 and rv > 0) or r < R
 
-    # check if the satellite has crashed by the end of the sim
-    if r[-1] < R:
+def orbital_elements(z):
+    
+    x, y, vx, vy = z
+    r = np.sqrt(x**2 + y**2)
+    v = np.sqrt(vx**2 + vy**2)
+    eps = v**2/2 - GM/r                  # specific orbital energy, J/kg
+    h = x*vy - y*vx                      # specific angular momentum (r x v), m^2/s
+    e = np.sqrt(1 + 2*eps*h**2/GM**2)    # eccentricity
+    a = -GM/(2*eps)                      # semi-major axis, m
+    return a, e, a*(1 + e), a*(1 - e)
+
+
+def apoapsis_altitude(beta, dt=1):
+    
+    # simulate until atmospheric exit (40000 s is only an upper limit)
+    t, z = solve_ivp(state_deriv_titan, 0, 40000, dt, initial_state(beta),
+                     stop=exited_atmosphere)
+    z_exit = z[:, -1]                    # state at atmospheric exit
+
+    # crashed during the pass
+    if np.hypot(z_exit[0], z_exit[1]) < R:
         print(f'  beta = {np.degrees(beta):.4f} deg: crashed')
         return 0
 
-    # apoapsis = furthest point after periapsis (the closest point)
-    rv = z[0]*z[2] + z[1]*z[3]        # same sign as dr/dt
-    i_peri = np.argmax(rv > 0)         # first point moving outwards = first periapsis
-    i_apo = i_peri + np.argmax(rv[i_peri:] < 0)   # first point moving inwards = apoapsis
+    a, e, r_a, r_p = orbital_elements(z_exit)
 
-    # if the furthest point is the last point then it never turned back,
-    # so either the sim time wasn't long enough or the craft escaped
-    if i_apo == len(r) - 1:
-        print(f'  beta = {np.degrees(beta):.4f} deg: apoapsis not reached (escaped or tend too short)')
+    # e >= 1 means not enough energy was lost - hyperbolic, so it escapes
+    if e >= 1:
+        print(f'  beta = {np.degrees(beta):.4f} deg: escaped (e = {e:.3f})')
+        return np.inf
 
-    return r[i_apo] - R
-
+    return r_a - R
 
 def find_beta(H, beta0, beta1, tol=1e2, max_iter=20):
     #Secant method to find the beta that gives an apoapsis altitude of H.
